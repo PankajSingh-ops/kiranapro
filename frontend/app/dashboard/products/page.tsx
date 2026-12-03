@@ -1,17 +1,18 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { AlertTriangle, Download, History, PackagePlus, Pencil, Search, SlidersHorizontal, Upload } from "lucide-react";
+import { AlertTriangle, Download, History, ImagePlus, Package, PackagePlus, Pencil, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { FormError, Modal } from "@/components/ui/modal";
-import { api } from "@/lib/api";
+import { api, mediaUrl } from "@/lib/api";
 import { csvToProducts, IMPORT_TEMPLATE, type ImportRow } from "@/lib/csv";
 import { GST_RATES, inr, isLoose, num, qty, REASON_LABEL, UNIT_NAME, when } from "@/lib/format";
 import { canManage, pkeys, useActiveStore, useCategories } from "@/lib/queries";
@@ -33,6 +34,7 @@ export default function ProductsPage() {
   const [page, setPage] = useState(0);
 
   const [editing, setEditing] = useState<Product | "new" | null>(null);
+  const [viewing, setViewing] = useState<Product | null>(null);
   const [adjusting, setAdjusting] = useState<Product | null>(null);
   const [history, setHistory] = useState<Product | null>(null);
   const [importing, setImporting] = useState(false);
@@ -172,17 +174,46 @@ export default function ProductsPage() {
               {products.data?.items.map((p) => {
                 const stock = num(p.stockQty);
                 const low = p.lowStockLevel != null && stock <= num(p.lowStockLevel);
+                const imageSrc = mediaUrl(p.imageUrl);
                 return (
                   <tr key={p.id} className={cn(!p.isActive && "opacity-55")}>
                     <td className="px-4 py-3">
-                      <div className="font-medium">
-                        {p.name}
-                        {!p.isActive && <span className="ml-2 text-xs font-normal text-subtle">Hidden</span>}
-                      </div>
-                      <div className="tabular text-xs text-subtle">
-                        {[p.barcode, isLoose(p.unit) ? `Loose, per ${p.unit === "KG" ? "kg" : "litre"}` : null]
-                          .filter(Boolean)
-                          .join(" · ") || "No barcode"}
+                      <div className="flex items-center gap-3">
+                        {imageSrc ? (
+                          <button
+                            type="button"
+                            onClick={() => setViewing(p)}
+                            aria-label={`View image of ${p.name}`}
+                            className="size-10 shrink-0 overflow-hidden rounded-lg border border-line bg-background transition-opacity hover:opacity-85"
+                          >
+                            <Image
+                              unoptimized
+                              src={imageSrc}
+                              alt={p.name}
+                              width={40}
+                              height={40}
+                              className="size-full object-cover"
+                            />
+                          </button>
+                        ) : (
+                          <span
+                            className="grid size-10 shrink-0 place-items-center rounded-lg border border-line bg-background text-subtle"
+                            aria-hidden
+                          >
+                            <Package className="size-4" />
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-medium">
+                            {p.name}
+                            {!p.isActive && <span className="ml-2 text-xs font-normal text-subtle">Hidden</span>}
+                          </div>
+                          <div className="tabular text-xs text-subtle">
+                            {[p.barcode, isLoose(p.unit) ? `Loose, per ${p.unit === "KG" ? "kg" : "litre"}` : null]
+                              .filter(Boolean)
+                              .join(" · ") || "No barcode"}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-muted">{p.category?.name ?? "—"}</td>
@@ -249,6 +280,7 @@ export default function ProductsPage() {
           onSaved={refresh}
         />
       )}
+      {viewing && <ProductImageDialog product={viewing} onClose={() => setViewing(null)} />}
       {adjusting && (
         <StockDialog storeId={store.id} product={adjusting} onClose={() => setAdjusting(null)} onSaved={refresh} />
       )}
@@ -331,6 +363,34 @@ const productSchema = z.object({
 });
 type ProductValues = z.infer<typeof productSchema>;
 
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"]);
+
+function ProductImageDialog({ product, onClose }: { product: Product; onClose: () => void }) {
+  const src = mediaUrl(product.imageUrl);
+  if (!src) return null;
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={product.name}
+      description={[inr(product.sellPrice), product.barcode].filter(Boolean).join(" · ")}
+      className="max-w-lg"
+    >
+      <div className="overflow-hidden rounded-lg border border-line bg-background">
+        <Image
+          unoptimized
+          src={src}
+          alt={product.name}
+          width={640}
+          height={640}
+          className="max-h-[65dvh] w-full object-contain"
+        />
+      </div>
+    </Modal>
+  );
+}
+
 function ProductDialog({
   storeId,
   product,
@@ -367,6 +427,42 @@ function ProductDialog({
       isActive: product?.isActive ?? true,
     },
   });
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [removeExistingImage, setRemoveExistingImage] = useState(false);
+  const [imageError, setImageError] = useState<string>();
+
+  useEffect(() => {
+    return () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview);
+    };
+  }, [imagePreview]);
+
+  const currentImageUrl = imagePreview ?? (removeExistingImage ? null : mediaUrl(product?.imageUrl));
+
+  function pickImage(file: File | undefined) {
+    setImageError(undefined);
+    if (!file) return;
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      setImageError("Choose a JPG, PNG, WebP or GIF image.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setImageError("Image must be 5 MB or smaller.");
+      return;
+    }
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+    setRemoveExistingImage(false);
+  }
+
+  function clearImage() {
+    setImageError(undefined);
+    setImageFile(null);
+    setImagePreview(null);
+    if (product?.imageUrl) setRemoveExistingImage(true);
+  }
+
   const unit = useWatch({ control, name: "unit" });
   const perUnit = unit === "PCS" ? "per piece" : unit === "KG" ? "per kg" : "per litre";
 
@@ -392,20 +488,42 @@ function ProductDialog({
         gstRate: Number(v.gstRate),
         lowStockLevel: v.lowStockLevel || null,
       };
-      if (product) {
-        // Empty fields are sent as null, which clears them
-        await api(`/stores/${storeId}/products/${product.id}`, {
-          method: "PATCH",
-          body: { ...body, isActive: v.isActive },
-        });
-        toast.success(`${v.name} saved`);
-      } else {
-        await api(`/stores/${storeId}/products`, {
-          method: "POST",
-          body: { ...body, ...(v.openingStock ? { openingStock: v.openingStock } : {}) },
-        });
-        toast.success(`${v.name} added`);
+      const saved = product
+        ? await api<Product>(`/stores/${storeId}/products/${product.id}`, {
+            method: "PATCH",
+            body: { ...body, isActive: v.isActive },
+          })
+        : await api<Product>(`/stores/${storeId}/products`, {
+            method: "POST",
+            body: { ...body, ...(v.openingStock ? { openingStock: v.openingStock } : {}) },
+          });
+
+      if (imageFile) {
+        const form = new FormData();
+        form.append("image", imageFile);
+        try {
+          await api<Product>(`/stores/${storeId}/products/${saved.id}/image`, {
+            method: "POST",
+            body: form,
+          });
+        } catch (imgErr) {
+          toast.error(`${v.name} saved, but image upload failed: ${(imgErr as Error).message}`);
+          await onSaved();
+          onClose();
+          return;
+        }
+      } else if (removeExistingImage && product?.imageUrl) {
+        try {
+          await api<Product>(`/stores/${storeId}/products/${saved.id}/image`, { method: "DELETE" });
+        } catch (imgErr) {
+          toast.error(`${v.name} saved, but could not remove image: ${(imgErr as Error).message}`);
+          await onSaved();
+          onClose();
+          return;
+        }
       }
+
+      toast.success(product ? `${v.name} saved` : `${v.name} added`);
       await onSaved();
       onClose();
     } catch (err) {
@@ -422,6 +540,52 @@ function ProductDialog({
       className="max-w-xl"
     >
       <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4 sm:grid-cols-2" noValidate>
+        <div className="sm:col-span-2">
+          <span className="block text-sm font-medium">
+            Product image <span className="font-normal text-subtle">(optional)</span>
+          </span>
+          <div className="mt-1.5 flex items-center gap-3">
+            {currentImageUrl ? (
+              <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-line bg-background">
+                <Image
+                  unoptimized
+                  src={currentImageUrl}
+                  alt={product?.name ?? "Product preview"}
+                  width={64}
+                  height={64}
+                  className="size-full object-cover"
+                />
+              </div>
+            ) : (
+              <div className="grid size-16 shrink-0 place-items-center rounded-lg border border-dashed border-line-strong bg-background text-subtle">
+                <ImagePlus className="size-5" />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium hover:bg-black/[0.04]">
+                <Upload className="size-3.5" />
+                {currentImageUrl ? "Change image" : "Upload image"}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="sr-only"
+                  onChange={(e) => {
+                    pickImage(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {currentImageUrl && (
+                <Button type="button" variant="ghost" size="sm" onClick={clearImage} className="text-danger hover:bg-danger-soft">
+                  <Trash2 className="size-3.5" /> Remove
+                </Button>
+              )}
+              <span className="w-full text-xs text-subtle">JPG, PNG, WebP or GIF up to 5 MB.</span>
+            </div>
+          </div>
+          {imageError && <p className="mt-1 text-xs text-danger">{imageError}</p>}
+        </div>
+
         <Field label="Name" error={errors.name?.message} className="sm:col-span-2">
           <Input autoFocus placeholder="e.g. Aashirvaad Atta 5kg" {...register("name")} />
         </Field>

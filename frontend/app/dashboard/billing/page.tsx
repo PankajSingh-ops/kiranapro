@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -10,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Segmented } from "@/components/ui/segmented";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, mediaUrl } from "@/lib/api";
 import { previewBill, useCart, type CartLine } from "@/lib/cart";
 import { inr, isLoose, num, PAYMENT_LABEL, qty, UNIT_LABEL } from "@/lib/format";
 import { pkeys, useActiveStore } from "@/lib/queries";
@@ -227,27 +228,40 @@ export default function BillingPage() {
               role="listbox"
               className="absolute inset-x-4 top-[calc(100%-0.5rem)] z-20 overflow-hidden rounded-lg border border-line bg-surface shadow-[0_12px_32px_-12px_rgba(18,20,18,0.25)]"
             >
-              {matches.map((p, i) => (
-                <li key={p.id} role="option" aria-selected={i === highlight}>
-                  <button
-                    type="button"
-                    onMouseEnter={() => setHighlight(i)}
-                    onClick={() => addProduct(p)}
-                    className={cn("flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm", i === highlight && "bg-brand-soft")}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{p.name}</span>
-                      <span className="tabular block text-xs text-subtle">
-                        {p.barcode ?? (isLoose(p.unit) ? "Loose" : "")} · Stock {qty(p.stockQty, p.unit)}
+              {matches.map((p, i) => {
+                const imageSrc = mediaUrl(p.imageUrl);
+                return (
+                  <li key={p.id} role="option" aria-selected={i === highlight}>
+                    <button
+                      type="button"
+                      onMouseEnter={() => setHighlight(i)}
+                      onClick={() => addProduct(p)}
+                      className={cn("flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm", i === highlight && "bg-brand-soft")}
+                    >
+                      {imageSrc && (
+                        <Image
+                          unoptimized
+                          src={imageSrc}
+                          alt=""
+                          width={32}
+                          height={32}
+                          className="size-8 shrink-0 rounded-md border border-line bg-background object-cover"
+                        />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{p.name}</span>
+                        <span className="tabular block text-xs text-subtle">
+                          {p.barcode ?? (isLoose(p.unit) ? "Loose" : "")} · Stock {qty(p.stockQty, p.unit)}
+                        </span>
                       </span>
-                    </span>
-                    <span className="tabular font-medium">
-                      {inr(p.sellPrice)}
-                      {isLoose(p.unit) && <span className="text-xs text-subtle">/{UNIT_LABEL[p.unit]}</span>}
-                    </span>
-                  </button>
-                </li>
-              ))}
+                      <span className="tabular font-medium">
+                        {inr(p.sellPrice)}
+                        {isLoose(p.unit) && <span className="text-xs text-subtle">/{UNIT_LABEL[p.unit]}</span>}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
               {debounced === term.trim() && results.isSuccess && matches.length === 0 && (
                 <li className="px-4 py-3 text-sm text-muted">
                   {looksLikeBarcode(term.trim()) ? "Press Enter to look up this barcode." : "No product found."}

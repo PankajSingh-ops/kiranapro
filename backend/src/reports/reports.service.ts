@@ -140,15 +140,16 @@ export class ReportsService {
    */
   async profitLoss(ctx: StoreContext, from?: string, to?: string) {
     const range = istRange(from, to);
-    const [lines, returns, bills, expenses, purchases] = await Promise.all([
-      this.prisma.$queryRaw<
-        {
-          revenue: Prisma.Decimal | null;
-          revenueWithCost: Prisma.Decimal | null;
-          cost: Prisma.Decimal | null;
-          gst: Prisma.Decimal | null;
-        }[]
-      >`
+    const [lines, returns, bills, expenses, purchases, byDay] =
+      await Promise.all([
+        this.prisma.$queryRaw<
+          {
+            revenue: Prisma.Decimal | null;
+            revenueWithCost: Prisma.Decimal | null;
+            cost: Prisma.Decimal | null;
+            gst: Prisma.Decimal | null;
+          }[]
+        >`
         SELECT SUM(i.line_total) AS revenue,
                SUM(i.line_total) FILTER (WHERE i.cost_price IS NOT NULL) AS "revenueWithCost",
                SUM(i.qty * i.cost_price) AS cost,
@@ -156,40 +157,41 @@ export class ReportsService {
         FROM sale_items i JOIN sales s ON s.id = i.sale_id
         WHERE s.store_id = ${ctx.storeId}::uuid AND s.status = 'COMPLETED'
           AND s.created_at >= ${range.start} AND s.created_at < ${range.end}`,
-      this.returnTotals(ctx.storeId, range.start, range.end),
-      this.prisma.sale.aggregate({
-        where: {
-          storeId: ctx.storeId,
-          status: SaleStatus.COMPLETED,
-          createdAt: { gte: range.start, lt: range.end },
-        },
-        _sum: { total: true },
-        _count: true,
-      }),
-      this.prisma.expense.groupBy({
-        by: ['category'],
-        where: {
-          storeId: ctx.storeId,
-          date: {
-            gte: new Date(`${range.from}T00:00:00Z`),
-            lte: new Date(`${range.to}T00:00:00Z`),
+        this.returnTotals(ctx.storeId, range.start, range.end),
+        this.prisma.sale.aggregate({
+          where: {
+            storeId: ctx.storeId,
+            status: SaleStatus.COMPLETED,
+            createdAt: { gte: range.start, lt: range.end },
           },
-        },
-        _sum: { amount: true },
-      }),
-      this.prisma.purchase.aggregate({
-        where: {
-          storeId: ctx.storeId,
-          status: 'COMPLETED',
-          billDate: {
-            gte: new Date(`${range.from}T00:00:00Z`),
-            lte: new Date(`${range.to}T00:00:00Z`),
+          _sum: { total: true },
+          _count: true,
+        }),
+        this.prisma.expense.groupBy({
+          by: ['category'],
+          where: {
+            storeId: ctx.storeId,
+            date: {
+              gte: new Date(`${range.from}T00:00:00Z`),
+              lte: new Date(`${range.to}T00:00:00Z`),
+            },
           },
-        },
-        _sum: { total: true },
-        _count: true,
-      }),
-    ]);
+          _sum: { amount: true },
+        }),
+        this.prisma.purchase.aggregate({
+          where: {
+            storeId: ctx.storeId,
+            status: 'COMPLETED',
+            billDate: {
+              gte: new Date(`${range.from}T00:00:00Z`),
+              lte: new Date(`${range.to}T00:00:00Z`),
+            },
+          },
+          _sum: { total: true },
+          _count: true,
+        }),
+        this.profitByDay(ctx.storeId, range),
+      ]);
 
     const l = lines[0];
     const sales = dec(bills._sum.total);
@@ -225,7 +227,88 @@ export class ReportsService {
       /** GST inside the sales (before returns), for reference */
       gstInSales: dec(l?.gst),
       purchases: { count: purchases._count, amount: dec(purchases._sum.total) },
+      byDay,
     };
+  }
+
+  /**
+   * Net sales, gross profit, expenses and net profit for every day in the
+   * range (India dates), zero-filled, for the trend chart. Same rules as
+   * profitLoss: returns count on the day they were made.
+   */
+  private async profitByDay(
+    storeId: string,
+    range: { start: Date; end: Date; from: string; to: string },
+  ) {
+    const rows = await this.prisma.$queryRaw<
+      {
+        day: string;
+        netSales: Prisma.Decimal;
+        grossProfit: Prisma.Decimal;
+        expenses: Prisma.Decimal;
+      }[]
+    >`
+      WITH days AS (
+        SELECT to_char(d, 'YYYY-MM-DD') AS day
+        FROM generate_series(${range.from}::date, ${range.to}::date, interval '1 day') d
+      ),
+      sold AS (
+        SELECT to_char(s.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day,
+               SUM(i.line_total) AS revenue,
+               SUM(i.line_total) FILTER (WHERE i.cost_price IS NOT NULL)
+                 - SUM(i.qty * i.cost_price) AS profit
+        FROM sale_items i JOIN sales s ON s.id = i.sale_id
+        WHERE s.store_id = ${storeId}::uuid AND s.status = 'COMPLETED'
+          AND s.created_at >= ${range.start} AND s.created_at < ${range.end}
+        GROUP BY 1
+      ),
+      bills AS (
+        SELECT to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day,
+               SUM(total) AS total
+        FROM sales
+        WHERE store_id = ${storeId}::uuid AND status = 'COMPLETED'
+          AND created_at >= ${range.start} AND created_at < ${range.end}
+        GROUP BY 1
+      ),
+      back AS (
+        SELECT to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day,
+               SUM(i.amount) FILTER (WHERE i.cost_price IS NOT NULL)
+                 - COALESCE(SUM(i.qty * i.cost_price), 0) AS profit
+        FROM sale_returns r JOIN sale_return_items i ON i.return_id = r.id
+        WHERE r.store_id = ${storeId}::uuid
+          AND r.created_at >= ${range.start} AND r.created_at < ${range.end}
+        GROUP BY 1
+      ),
+      refunds AS (
+        SELECT to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day,
+               SUM(total) AS total
+        FROM sale_returns
+        WHERE store_id = ${storeId}::uuid
+          AND created_at >= ${range.start} AND created_at < ${range.end}
+        GROUP BY 1
+      ),
+      spent AS (
+        SELECT to_char(date, 'YYYY-MM-DD') AS day, SUM(amount) AS total
+        FROM expenses
+        WHERE store_id = ${storeId}::uuid
+          AND date >= ${range.from}::date AND date <= ${range.to}::date
+        GROUP BY 1
+      )
+      SELECT days.day,
+             COALESCE(bills.total, 0) - COALESCE(refunds.total, 0) AS "netSales",
+             ROUND(COALESCE(sold.profit, 0) - COALESCE(back.profit, 0), 2) AS "grossProfit",
+             COALESCE(spent.total, 0) AS expenses
+      FROM days
+      LEFT JOIN sold ON sold.day = days.day
+      LEFT JOIN bills ON bills.day = days.day
+      LEFT JOIN back ON back.day = days.day
+      LEFT JOIN refunds ON refunds.day = days.day
+      LEFT JOIN spent ON spent.day = days.day
+      ORDER BY days.day`;
+    return rows.map((r) => ({
+      ...r,
+      netProfit: r.grossProfit.sub(r.expenses),
+    }));
   }
 
   /** Everyone who owes the shop money, biggest first. */

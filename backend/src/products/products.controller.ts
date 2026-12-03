@@ -9,9 +9,12 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
   CurrentUser,
   type AuthUser,
@@ -31,6 +34,7 @@ import {
   ListProductsQuery,
   UpdateProductDto,
 } from './dto/product.dto';
+import { productImageMulterOptions } from './product-image';
 import { ProductsService } from './products.service';
 
 /** Anyone in the shop can look up products; owners and managers change them. */
@@ -90,6 +94,27 @@ export class ProductsController {
     @Body() dto: UpdateProductDto,
   ) {
     return this.products.update(store, id, dto);
+  }
+
+  @Roles(Role.OWNER, Role.MANAGER)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('image', productImageMulterOptions))
+  @Post('products/:id/image')
+  uploadImage(
+    @CurrentStore() store: StoreContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.products.setImage(store, id, file);
+  }
+
+  @Roles(Role.OWNER, Role.MANAGER)
+  @Delete('products/:id/image')
+  removeImage(
+    @CurrentStore() store: StoreContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.products.removeImage(store, id);
   }
 
   /** Add or remove stock by hand, with a reason (damage, wastage, ...). */

@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { unlink } from 'node:fs/promises';
 import { Prisma } from '../generated/prisma/client';
 import { StockMovementType } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,6 +17,10 @@ import {
   ListProductsQuery,
   UpdateProductDto,
 } from './dto/product.dto';
+import {
+  PRODUCT_IMAGE_URL_PREFIX,
+  removeLocalProductImage,
+} from './product-image';
 
 const productInclude = {
   category: { select: { id: true, name: true } },
@@ -143,6 +148,42 @@ export class ProductsService {
       }
       throw e;
     }
+  }
+
+  async setImage(
+    ctx: StoreContext,
+    id: string,
+    file: Express.Multer.File | undefined,
+  ) {
+    if (!file) throw new BadRequestException('Please choose an image file');
+    try {
+      const existing = await this.get(ctx, id);
+      const imageUrl = `${PRODUCT_IMAGE_URL_PREFIX}${file.filename}`;
+      const updated = await this.prisma.product.update({
+        where: { id },
+        data: { imageUrl },
+        include: productInclude,
+      });
+      if (existing.imageUrl && existing.imageUrl !== imageUrl) {
+        await removeLocalProductImage(existing.imageUrl);
+      }
+      return updated;
+    } catch (e) {
+      await unlink(file.path).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  async removeImage(ctx: StoreContext, id: string) {
+    const existing = await this.get(ctx, id);
+    if (!existing.imageUrl) return existing;
+    const updated = await this.prisma.product.update({
+      where: { id },
+      data: { imageUrl: null },
+      include: productInclude,
+    });
+    await removeLocalProductImage(existing.imageUrl);
+    return updated;
   }
 
   /**

@@ -404,6 +404,15 @@ describe('Phase 2 flow (e2e)', () => {
     ]).toEqual(['525', '315', '210', '170', '40']);
     expect([pl.body.expenses, pl.body.netProfit]).toEqual(['1050', '-1010']);
     expect(pl.body.purchases).toEqual({ count: 2, amount: '2850' });
+    expect(pl.body.byDay).toEqual([
+      {
+        day: today,
+        netSales: '210',
+        grossProfit: '40',
+        expenses: '1050',
+        netProfit: '-1010',
+      },
+    ]);
 
     const sum = await o.get('/reports/summary').expect(200);
     expect(sum.body.byPaymentMode).toEqual([

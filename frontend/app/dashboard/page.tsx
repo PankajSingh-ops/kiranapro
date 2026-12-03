@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, Check, ReceiptText } from "lucide-react";
+import { C, Delta, fillDays, Meter, PAY_COLOR, SegmentedBar, TrendChart } from "@/components/app/charts";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { inr, inrWhole, PAYMENT_LABEL, qty } from "@/lib/format";
+import { addDays, inr, inrWhole, num, paidBy, PAYMENT_LABEL, plural, qty, todayIST } from "@/lib/format";
 import { canManage, keys, pkeys, useActiveStore, useMe, type Member } from "@/lib/queries";
-import type { Page, Product, ReportSummary, SaleSummary } from "@/lib/types";
+import type { CustomerPage, Page, Product, ReportSummary, SaleSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export default function DashboardHome() {
@@ -36,6 +37,18 @@ export default function DashboardHome() {
     queryKey: [...pkeys.reports(storeId), "summary", "today"],
     queryFn: () => api<ReportSummary>(`/stores/${storeId}/reports/summary`),
     enabled: !!store && manager,
+  });
+  const day = todayIST();
+  const weekFrom = addDays(day, -6);
+  const week = useQuery({
+    queryKey: [...pkeys.reports(storeId), "summary", "week", weekFrom],
+    queryFn: () => api<ReportSummary>(`/stores/${storeId}/reports/summary?from=${weekFrom}&to=${day}`),
+    enabled: !!store && manager,
+  });
+  const udhaar = useQuery({
+    queryKey: [...pkeys.customers(storeId), "outstanding"],
+    queryFn: () => api<CustomerPage>(`/stores/${storeId}/customers?limit=1&owing=true`),
+    enabled: !!store,
   });
   // Cashiers: their own bills today
   const myBills = useQuery({
@@ -89,24 +102,7 @@ export default function DashboardHome() {
       />
 
       <div className="space-y-6 p-6 sm:p-8">
-        {manager && (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Today's sales" value={s ? inrWhole(s.sales) : "…"} />
-            <Stat label="Bills today" value={s ? String(s.bills) : "…"} />
-            <Stat label="Average bill" value={s ? inr(s.averageBill) : "…"} />
-            <Stat
-              label="Paid by"
-              value={
-                s
-                  ? s.byPaymentMode.length
-                    ? s.byPaymentMode.map((m) => `${PAYMENT_LABEL[m.paymentMode]} ${inrWhole(m.total)}`).join(" · ")
-                    : "—"
-                  : "…"
-              }
-              small
-            />
-          </div>
-        )}
+        {manager && <ManagerOverview today={s} week={week.data} weekFrom={weekFrom} day={day} udhaar={udhaar.data} />}
 
         <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
           {doneCount < steps.length ? (
@@ -130,11 +126,103 @@ export default function DashboardHome() {
   );
 }
 
-function Stat({ label, value, small }: { label: string; value: string; small?: boolean }) {
+function ManagerOverview({
+  today,
+  week,
+  weekFrom,
+  day,
+  udhaar,
+}: {
+  today?: ReportSummary;
+  week?: ReportSummary;
+  weekFrom: string;
+  day: string;
+  udhaar?: CustomerPage;
+}) {
+  const days = week
+    ? fillDays(
+        week.byDay.map((d) => ({ day: d.day, total: num(d.total), bills: d.bills })),
+        weekFrom,
+        day,
+        { total: 0, bills: 0 },
+      )
+    : [];
+  const yesterday = days.at(-2)?.total ?? 0;
+  const weekTotal = days.reduce((sum, d) => sum + d.total, 0);
+  const profit = today ? num(today.profit.grossProfit) : 0;
+  const revenue = today ? num(today.profit.revenue) : 0;
+  const margin = revenue > 0 ? (profit / revenue) * 100 : null;
+
   return (
-    <div className="rounded-xl border border-line p-4">
+    <>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Today's sales" value={today ? inrWhole(today.sales) : "…"}>
+          {today && week && <Delta now={num(today.sales)} before={yesterday} label="vs yesterday" />}
+        </Stat>
+        <Stat label="Bills today" value={today ? String(today.bills) : "…"}>
+          {today && today.bills > 0 && <span className="text-xs text-subtle">Average {inr(today.averageBill)}</span>}
+        </Stat>
+        <Stat label="Gross profit today" value={today ? (margin === null ? "—" : inrWhole(profit)) : "…"}>
+          {margin !== null ? (
+            <div className="space-y-1">
+              <Meter value={Math.max(margin, 0)} max={50} label="Margin" color={margin < 0 ? C.danger : C.brand} />
+              <span className="text-xs text-subtle">{margin.toFixed(1)}% margin</span>
+            </div>
+          ) : (
+            today && <span className="text-xs text-subtle">Needs cost prices</span>
+          )}
+        </Stat>
+        <Link href="/dashboard/customers" className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand">
+          <Stat label="Udhaar to collect" value={udhaar ? inrWhole(udhaar.outstanding.amount) : "…"}>
+            {udhaar && <span className="text-xs text-subtle">from {plural(udhaar.outstanding.customers, "customer")}</span>}
+          </Stat>
+        </Link>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+        <section className="min-w-0 rounded-xl border border-line p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-semibold tracking-tight">Sales, last 7 days</h2>
+            <span className="text-sm text-muted">
+              Total <span className="tabular font-medium text-foreground">{inrWhole(weekTotal)}</span>
+            </span>
+          </div>
+          {week ? (
+            <TrendChart data={days} series={[{ key: "total", label: "Sales", color: C.brand }]} highlight={day} height={220} />
+          ) : (
+            <div className="h-[220px]" />
+          )}
+        </section>
+
+        <section className="min-w-0 rounded-xl border border-line p-4 sm:p-5">
+          <h2 className="mb-1 font-semibold tracking-tight">How customers paid today</h2>
+          <p className="mb-4 text-sm text-muted">Udhaar is the part put on the khata.</p>
+          {today && today.byPaymentMode.length > 0 ? (
+            <SegmentedBar
+              label="Today's payments"
+              parts={today.byPaymentMode.map((m) => ({
+                key: m.paymentMode,
+                label: PAYMENT_LABEL[m.paymentMode],
+                value: num(m.total),
+                color: PAY_COLOR[m.paymentMode],
+                dark: m.paymentMode === "CREDIT",
+              }))}
+            />
+          ) : (
+            <p className="py-6 text-center text-sm text-muted">{today ? "No sales yet today." : "…"}</p>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Stat({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
+  return (
+    <div className="h-full rounded-xl border border-line p-4">
       <div className="text-sm text-muted">{label}</div>
-      <div className={cn("tabular mt-1 font-semibold tracking-tight", small ? "text-sm leading-6" : "text-2xl")}>{value}</div>
+      <div className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">{value}</div>
+      {children && <div className="mt-1.5">{children}</div>}
     </div>
   );
 }
@@ -235,7 +323,7 @@ function MyBills({ items }: { items?: SaleSummary[] }) {
         {items?.map((b) => (
           <li key={b.id} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
             <span>
-              #{b.billNo} <span className="text-subtle">· {PAYMENT_LABEL[b.paymentMode]}</span>
+              #{b.billNo} <span className="text-subtle">· {paidBy(b.payments, b.paymentMode)}</span>
             </span>
             <span className={cn("tabular font-medium", b.status === "CANCELLED" && "text-subtle line-through")}>{inr(b.total)}</span>
           </li>

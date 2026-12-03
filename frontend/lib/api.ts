@@ -4,6 +4,13 @@ import { useAuth } from "./session";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 
+export function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  const origin = API_URL.replace(/\/api\/?$/, "");
+  return path.startsWith("/api/") ? `${origin}${path}` : `${API_URL}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -61,13 +68,14 @@ type Options =Omit<RequestInit, "body"> & { body?: unknown };
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
   const send = (token: string | null) => {
     const headers = new Headers(options.headers);
-    if (options.body !== undefined) headers.set("Content-Type", "application/json");
+    const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
+    if (options.body !== undefined && !isForm) headers.set("Content-Type", "application/json");
     if (token) headers.set("Authorization", `Bearer ${token}`);
     return fetch(`${API_URL}${path}`, {
       ...options,
       headers,
       credentials: "include",
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
     });
   };
 

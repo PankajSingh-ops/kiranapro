@@ -27,6 +27,7 @@ export type Product = {
   name: string;
   barcode: string | null;
   hsn: string | null;
+  imageUrl: string | null;
   unit: Unit;
   mrp: string | null;
   costPrice: string | null;
@@ -312,6 +313,7 @@ export type ProfitLoss = {
   netProfit: string;
   gstInSales: string;
   purchases: { count: number; amount: string };
+  byDay: { day: string; netSales: string; grossProfit: string; expenses: string; netProfit: string }[];
 };
 
 export type UdhaarReport = {
