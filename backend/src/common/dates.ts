@@ -32,3 +32,17 @@ export function istRange(from?: string, to?: string) {
   }
   return { start, end, from: f, to: t };
 }
+
+/** A YYYY-MM-DD India date as the Date Prisma stores in a @db.Date column. */
+export function dbDate(day: string) {
+  if (!DAY.test(day) || Number.isNaN(new Date(`${day}T00:00:00Z`).getTime())) {
+    throw new BadRequestException('Dates must look like 2026-12-03');
+  }
+  return new Date(`${day}T00:00:00Z`);
+}
+
+/** A @db.Date value back to YYYY-MM-DD */
+export const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+
+/** The India date of a moment, YYYY-MM-DD */
+export const istDayOf = (d: Date) => todayIST(d);

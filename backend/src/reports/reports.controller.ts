@@ -30,6 +30,16 @@ class RangeQuery {
   limit?: number;
 }
 
+class SlowQuery {
+  /** Not sold in this many days. Default 30. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(7)
+  @Max(365)
+  days?: number;
+}
+
 @ApiTags('reports')
 @ApiBearerAuth()
 @UseGuards(StoreAccessGuard)
@@ -41,6 +51,21 @@ export class ReportsController {
   @Get('summary')
   summary(@CurrentStore() store: StoreContext, @Query() q: RangeQuery) {
     return this.reports.summary(store, q.from, q.to);
+  }
+
+  @Get('profit-loss')
+  profitLoss(@CurrentStore() store: StoreContext, @Query() q: RangeQuery) {
+    return this.reports.profitLoss(store, q.from, q.to);
+  }
+
+  @Get('udhaar')
+  udhaar(@CurrentStore() store: StoreContext) {
+    return this.reports.udhaar(store);
+  }
+
+  @Get('slow-moving')
+  slowMoving(@CurrentStore() store: StoreContext, @Query() q: SlowQuery) {
+    return this.reports.slowMoving(store, q.days);
   }
 
   @Get('top-items')

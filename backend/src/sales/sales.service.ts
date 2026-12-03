@@ -5,8 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { istRange } from '../common/dates';
+import { postCustomerEntry } from '../common/ledgers';
 import { Prisma } from '../generated/prisma/client';
 import {
+  CustomerLedgerType,
   PaymentMode,
   Role,
   SaleStatus,
@@ -14,11 +16,28 @@ import {
 } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import type { StoreContext } from '../stores/store-access.guard';
-import { BillError, computeBill } from './bill-math';
+import { BillError, computeBill, money } from './bill-math';
 import { CancelSaleDto, CreateSaleDto, ListSalesQuery } from './dto/sale.dto';
 
-const saleDetail = {
-  items: { orderBy: { position: 'asc' } },
+const D = Prisma.Decimal;
+
+export const saleDetail = {
+  items: {
+    orderBy: { position: 'asc' },
+    include: { returnItems: { select: { qty: true } } },
+  },
+  payments: { orderBy: { amount: 'desc' } },
+  customer: { select: { id: true, name: true, phone: true, balance: true } },
+  returns: {
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true,
+      returnNo: true,
+      total: true,
+      refundMode: true,
+      createdAt: true,
+    },
+  },
   cashier: { select: { id: true, name: true } },
   cancelledBy: { select: { id: true, name: true } },
   store: {
@@ -84,14 +103,31 @@ export class SalesService {
       throw e;
     }
 
+    const payments = this.payments(dto, bill.total);
+    const credit = payments.get(PaymentMode.CREDIT) ?? new D(0);
+    const cash = payments.get(PaymentMode.CASH);
     if (
-      dto.paymentMode === PaymentMode.CASH &&
+      cash &&
       dto.amountReceived !== undefined &&
-      bill.total.gt(dto.amountReceived)
+      cash.gt(dto.amountReceived)
     ) {
-      throw new BadRequestException(
-        'Cash received is less than the bill total',
-      );
+      throw new BadRequestException('Cash received is less than the cash due');
+    }
+    // The biggest payment names the bill's mode in lists and reports
+    const mainMode = [...payments.entries()].sort((a, b) =>
+      b[1].comparedTo(a[1]),
+    )[0][0];
+
+    const customer = dto.customerId
+      ? await this.prisma.customer.findFirst({
+          where: { id: dto.customerId, storeId: ctx.storeId, isActive: true },
+        })
+      : null;
+    if (dto.customerId && !customer) {
+      throw new BadRequestException('Customer not found');
+    }
+    if (credit.gt(0) && !customer) {
+      throw new BadRequestException('Pick a customer to put this on udhaar');
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -108,8 +144,9 @@ export class SalesService {
           storeId: ctx.storeId,
           billNo: nextBillNo - 1,
           cashierId: userId,
-          customerName: dto.customerName,
-          customerPhone: dto.customerPhone,
+          customerId: customer?.id,
+          customerName: dto.customerName ?? customer?.name,
+          customerPhone: dto.customerPhone ?? customer?.phone ?? undefined,
           subtotal: bill.subtotal,
           billDiscount: bill.billDiscount,
           taxableAmount: bill.taxableAmount,
@@ -117,8 +154,15 @@ export class SalesService {
           sgst: bill.sgst,
           roundOff: bill.roundOff,
           total: bill.total,
-          paymentMode: dto.paymentMode,
-          amountReceived: dto.amountReceived,
+          paymentMode: mainMode,
+          creditAmount: credit,
+          amountReceived: cash ? dto.amountReceived : undefined,
+          payments: {
+            create: [...payments.entries()].map(([mode, amount]) => ({
+              mode,
+              amount,
+            })),
+          },
           items: {
             create: lines.map(({ input, product }, i) => ({
               position: i,
@@ -141,6 +185,27 @@ export class SalesService {
         },
         select: { id: true },
       });
+
+      if (customer && credit.gt(0)) {
+        const entry = await postCustomerEntry(tx, {
+          storeId: ctx.storeId,
+          customerId: customer.id,
+          type: CustomerLedgerType.SALE,
+          amount: credit,
+          userId,
+          saleId: sale.id,
+        });
+        // Checked after the balance moves, inside the transaction, so two
+        // counters can't both slip under the limit at once
+        if (
+          customer.creditLimit !== null &&
+          entry.balanceAfter.gt(customer.creditLimit)
+        ) {
+          throw new BadRequestException(
+            `${customer.name} would owe ₹${entry.balanceAfter.toFixed(2)}, over the udhaar limit of ₹${customer.creditLimit.toFixed(2)}`,
+          );
+        }
+      }
 
       // Same order everywhere (by product id), so concurrent bills and
       // cancellations can't deadlock on each other's rows
@@ -173,6 +238,31 @@ export class SalesService {
     });
   }
 
+  /**
+   * Turns the request into one amount per payment mode and checks they add
+   * up to the bill total exactly.
+   */
+  private payments(dto: CreateSaleDto, total: Prisma.Decimal) {
+    if (!dto.payments && !dto.paymentMode) {
+      throw new BadRequestException('Say how the bill was paid');
+    }
+    const out = new Map<PaymentMode, Prisma.Decimal>();
+    if (!dto.payments) {
+      out.set(dto.paymentMode!, total);
+      return out;
+    }
+    for (const p of dto.payments) {
+      out.set(p.mode, money(p.amount).add(out.get(p.mode) ?? 0));
+    }
+    const sum = [...out.values()].reduce((s, v) => s.add(v), new D(0));
+    if (!sum.eq(total)) {
+      throw new BadRequestException(
+        `Payments add up to ₹${sum.toFixed(2)} but the bill total is ₹${total.toFixed(2)}`,
+      );
+    }
+    return out;
+  }
+
   /** Cashiers see only their own bills. */
   async list(ctx: StoreContext, userId: string, query: ListSalesQuery) {
     const where: Prisma.SaleWhereInput = { storeId: ctx.storeId };
@@ -183,6 +273,7 @@ export class SalesService {
       where.createdAt = { gte: start, lt: end };
     }
     if (query.status) where.status = query.status;
+    if (query.customerId) where.customerId = query.customerId;
     if (ctx.role === Role.CASHIER) where.cashierId = userId;
 
     const [items, total] = await this.prisma.$transaction([
@@ -193,7 +284,8 @@ export class SalesService {
         skip: query.offset ?? 0,
         include: {
           cashier: { select: { id: true, name: true } },
-          _count: { select: { items: true } },
+          payments: { select: { mode: true, amount: true } },
+          _count: { select: { items: true, returns: true } },
         },
       }),
       this.prisma.sale.count({ where }),
@@ -239,6 +331,31 @@ export class SalesService {
         });
         if (!exists) throw new NotFoundException('Bill not found');
         throw new ConflictException('This bill is already cancelled');
+      }
+
+      const sale = await tx.sale.findUniqueOrThrow({
+        where: { id },
+        select: {
+          customerId: true,
+          creditAmount: true,
+          _count: { select: { returns: true } },
+        },
+      });
+      if (sale._count.returns) {
+        throw new ConflictException(
+          'Items from this bill were returned, so it can no longer be cancelled',
+        );
+      }
+      if (sale.customerId && sale.creditAmount.gt(0)) {
+        await postCustomerEntry(tx, {
+          storeId: ctx.storeId,
+          customerId: sale.customerId,
+          type: CustomerLedgerType.SALE_CANCELLED,
+          amount: sale.creditAmount.neg(),
+          userId,
+          saleId: id,
+          note: dto.reason,
+        });
       }
 
       const items = await tx.saleItem.findMany({

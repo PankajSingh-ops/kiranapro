@@ -1,4 +1,4 @@
-import type { AdjustmentReason, PaymentMode, Unit } from "./types";
+import type { AdjustmentReason, Payment, PaymentMode, Unit } from "./types";
 
 /** API decimals arrive as strings; null means "not set". */
 export const num = (v: string | number | null | undefined) => (v == null || v === "" ? 0 : Number(v));
@@ -10,9 +10,15 @@ const rupee = new Intl.NumberFormat("en-IN", {
 const rupeeWhole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 
 /** ₹1,234.50 */
-export const inr = (v: string | number | null | undefined) => `₹${rupee.format(num(v))}`;
+export const inr = (v: string | number | null | undefined) => {
+  const n = num(v);
+  return `${n < 0 ? "-" : ""}₹${rupee.format(Math.abs(n))}`;
+};
 /** ₹1,235 (for headline numbers) */
-export const inrWhole = (v: string | number | null | undefined) => `₹${rupeeWhole.format(num(v))}`;
+export const inrWhole = (v: string | number | null | undefined) => {
+  const n = num(v);
+  return `${n < 0 ? "-" : ""}₹${rupeeWhole.format(Math.abs(n))}`;
+};
 
 export const UNIT_LABEL: Record<Unit, string> = { PCS: "pc", KG: "kg", LITRE: "L" };
 export const UNIT_NAME: Record<Unit, string> = {
@@ -31,7 +37,28 @@ export const PAYMENT_LABEL: Record<PaymentMode, string> = {
   CASH: "Cash",
   UPI: "UPI",
   CARD: "Card",
+  CREDIT: "Udhaar",
 };
+
+/** "Cash ₹100 + Udhaar ₹215", or just "UPI" for a bill paid one way */
+export function paidBy(payments: Payment[] | undefined, fallback: PaymentMode) {
+  if (!payments || payments.length <= 1) return PAYMENT_LABEL[payments?.[0]?.mode ?? fallback];
+  return paidFirst(payments).map((p) => `${PAYMENT_LABEL[p.mode]} ${inrWhole(p.amount)}`).join(" + ");
+}
+
+/** Money paid first, udhaar last */
+export const paidFirst = (payments: Payment[]) =>
+  [...payments].sort((a, b) => Number(a.mode === "CREDIT") - Number(b.mode === "CREDIT") || num(b.amount) - num(a.amount));
+
+/** Keeps digits and one dot, at most 2 decimals; returns null to reject the keystroke */
+export function moneyText(v: string) {
+  const t = v.replace(/[^\d.]/g, "");
+  return /^\d*(\.\d{0,2})?$/.test(t) ? t : null;
+}
+
+const dayFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** "2026-12-03" → "3 Dec 2026" */
+export const dayLabel = (day: string) => dayFmt.format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
 
 export const REASON_LABEL: Record<AdjustmentReason, string> = {
   STOCK_RECEIVED: "Stock received",

@@ -54,6 +54,12 @@ export const pkeys = {
   categories: (storeId: string) => ["store", storeId, "categories"] as const,
   sales: (storeId: string) => ["store", storeId, "sales"] as const,
   reports: (storeId: string) => ["store", storeId, "reports"] as const,
+  customers: (storeId: string) => ["store", storeId, "customers"] as const,
+  suppliers: (storeId: string) => ["store", storeId, "suppliers"] as const,
+  purchases: (storeId: string) => ["store", storeId, "purchases"] as const,
+  expenses: (storeId: string) => ["store", storeId, "expenses"] as const,
+  cashbook: (storeId: string) => ["store", storeId, "cashbook"] as const,
+  returns: (storeId: string) => ["store", storeId, "returns"] as const,
 };
 
 export function useCategories(storeId: string | undefined) {

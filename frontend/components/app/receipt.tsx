@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { inr, num, PAYMENT_LABEL, qty, receiptTime } from "@/lib/format";
+import { inr, num, paidFirst, PAYMENT_LABEL, qty, receiptTime } from "@/lib/format";
 import type { Sale } from "@/lib/types";
 
 export type PaperWidth = 58 | 80;
@@ -146,10 +146,25 @@ export function Receipt({ sale, paper }: { sale: Sale; paper: PaperWidth }) {
         <span>TOTAL</span>
         <span>{inr(sale.total)}</span>
       </div>
-      <div className="row">
-        <span>Paid by {PAYMENT_LABEL[sale.paymentMode]}</span>
-        {sale.amountReceived && <span>Received {inr(sale.amountReceived)}</span>}
-      </div>
+      {(sale.payments?.length ?? 0) > 1 ? (
+        paidFirst(sale.payments).map((p) => (
+          <div className="row" key={p.mode}>
+            <span>{p.mode === "CREDIT" ? "On udhaar" : `Paid by ${PAYMENT_LABEL[p.mode]}`}</span>
+            <span>{inr(p.amount)}</span>
+          </div>
+        ))
+      ) : (
+        <div className="row">
+          <span>{sale.paymentMode === "CREDIT" ? "On udhaar" : `Paid by ${PAYMENT_LABEL[sale.paymentMode]}`}</span>
+          {sale.amountReceived && <span>Received {inr(sale.amountReceived)}</span>}
+        </div>
+      )}
+      {num(sale.creditAmount) > 0 && sale.customer && (
+        <div className="row" style={{ fontWeight: 700 }}>
+          <span>Udhaar balance</span>
+          <span>{inr(sale.customer.balance)}</span>
+        </div>
+      )}
       {change > 0 && (
         <div className="row">
           <span>Change</span>

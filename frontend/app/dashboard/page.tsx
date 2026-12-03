@@ -247,9 +247,10 @@ function MyBills({ items }: { items?: SaleSummary[] }) {
 
 function QuickLinks() {
   const links = [
-    { href: "/dashboard/reports", title: "Reports", body: "Sales, profit, GST and best sellers" },
-    { href: "/dashboard/bills", title: "Bills", body: "Find, reprint or cancel a bill" },
-    { href: "/dashboard/products", title: "Products", body: "Prices, stock and adjustments" },
+    { href: "/dashboard/cashbook", title: "Cash book", body: "Count the drawer at closing" },
+    { href: "/dashboard/customers", title: "Customers & udhaar", body: "Who owes what, take payments" },
+    { href: "/dashboard/purchases/new", title: "New purchase", body: "Enter a supplier's bill; stock goes up" },
+    { href: "/dashboard/reports", title: "Reports", body: "Sales, profit & loss, udhaar, slow-moving items" },
   ];
   return (
     <section className="overflow-hidden rounded-xl border border-line">

@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, Banknote, CreditCard, Minus, Plus, Printer, ScanBarcode, Smartphone, Trash2, UserRound, X } from "lucide-react";
+import { AlertTriangle, Banknote, BookUser, CreditCard, Minus, Plus, Printer, ScanBarcode, Smartphone, Trash2, X } from "lucide-react";
+import { CustomerPicker } from "@/components/app/customer-picker";
 import { printReceipt, usePrinter } from "@/components/app/receipt";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { Segmented } from "@/components/ui/segmented";
 import { api, ApiError } from "@/lib/api";
 import { previewBill, useCart, type CartLine } from "@/lib/cart";
 import { inr, isLoose, num, PAYMENT_LABEL, qty, UNIT_LABEL } from "@/lib/format";
@@ -14,7 +17,7 @@ import { pkeys, useActiveStore } from "@/lib/queries";
 import type { Page, PaymentMode, Product, Sale } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const PAY_ICON = { CASH: Banknote, UPI: Smartphone, CARD: CreditCard } as const;
+const PAY_ICON = { CASH: Banknote, UPI: Smartphone, CARD: CreditCard, CREDIT: BookUser } as const;
 
 /** Scanners type digits fast and press Enter. Treat 6+ digits as a barcode. */
 const looksLikeBarcode = (s: string) => /^[0-9A-Za-z\-.]{6,40}$/.test(s) && /\d{4,}/.test(s);
@@ -31,7 +34,6 @@ export default function BillingPage() {
   const [highlight, setHighlight] = useState(0);
   const [focusLine, setFocusLine] = useState<string | null>(null);
   const [received, setReceived] = useState("");
-  const [showCustomer, setShowCustomer] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lastBill, setLastBill] = useState<Sale | null>(null);
 
@@ -94,7 +96,22 @@ export default function BillingPage() {
   const receivedNum = Number(received) || 0;
   const change = cart.paymentMode === "CASH" && receivedNum > 0 ? receivedNum - bill.total : 0;
   const cashShort = cart.paymentMode === "CASH" && receivedNum > 0 && receivedNum < bill.total;
-  const canSave = cart.lines.length > 0 && !bill.error && !cashShort && !saving;
+
+  // Udhaar: part paid now, the rest on the customer's khata
+  const onCredit = cart.paymentMode === "CREDIT";
+  const creditPart = onCredit ? Math.round((bill.total - cart.paidNow) * 100) / 100 : 0;
+  const balanceAfter = num(cart.customer?.balance) + creditPart;
+  const limit = cart.customer?.creditLimit == null ? null : num(cart.customer.creditLimit);
+  const creditError = !onCredit
+    ? undefined
+    : !cart.customer
+      ? "Pick a customer to put this bill on udhaar"
+      : creditPart <= 0 && bill.total > 0
+        ? "Paid now covers the whole bill. Choose Cash or UPI instead."
+        : limit !== null && balanceAfter > limit
+          ? `${cart.customer.name} would owe ${inr(balanceAfter)}, over the limit of ${inr(limit)}`
+          : undefined;
+  const canSave = cart.lines.length > 0 && !bill.error && !cashShort && !creditError && !saving;
 
   async function save(print: boolean) {
     if (!store || !canSave) return;
@@ -109,20 +126,28 @@ export default function BillingPage() {
             ...(l.lineDiscount ? { lineDiscount: l.lineDiscount } : {}),
           })),
           ...(cart.billDiscount ? { billDiscount: cart.billDiscount } : {}),
-          paymentMode: cart.paymentMode,
+          ...(onCredit
+            ? {
+                payments: [
+                  ...(cart.paidNow > 0 ? [{ mode: cart.paidNowMode, amount: cart.paidNow }] : []),
+                  { mode: "CREDIT", amount: creditPart },
+                ],
+              }
+            : { paymentMode: cart.paymentMode }),
           ...(cart.paymentMode === "CASH" && receivedNum > 0 ? { amountReceived: receivedNum } : {}),
-          customerName: cart.customerName || undefined,
-          customerPhone: cart.customerPhone || undefined,
+          customerId: cart.customer?.id,
         },
       });
       if (num(sale.total) !== bill.total) {
         toast.warning(`A price changed since the item was added. Bill total is ${inr(sale.total)}.`);
       }
-      toast.success(`Bill #${sale.billNo} saved · ${inr(sale.total)}`);
+      toast.success(
+        `Bill #${sale.billNo} saved · ${inr(sale.total)}${num(sale.creditAmount) > 0 ? ` · ${inr(sale.creditAmount)} on udhaar` : ""}`,
+      );
       setLastBill(sale);
       cart.clear();
       setReceived("");
-      setShowCustomer(false);
+      if (sale.customer) void queryClient.invalidateQueries({ queryKey: pkeys.customers(store.id) });
       if (print) printReceipt(sale);
       void queryClient.invalidateQueries({ queryKey: pkeys.products(store.id) });
       void queryClient.invalidateQueries({ queryKey: pkeys.sales(store.id) });
@@ -301,7 +326,7 @@ export default function BillingPage() {
           <span className="tabular text-3xl font-semibold tracking-tight">{inr(bill.total)}</span>
         </div>
 
-        <div role="radiogroup" aria-label="Payment" className="grid grid-cols-3 gap-2">
+        <div role="radiogroup" aria-label="Payment" className="grid grid-cols-4 gap-2">
           {(Object.keys(PAYMENT_LABEL) as PaymentMode[]).map((m) => {
             const Icon = PAY_ICON[m];
             return (
@@ -312,7 +337,7 @@ export default function BillingPage() {
                 aria-checked={cart.paymentMode === m}
                 onClick={() => cart.set({ paymentMode: m })}
                 className={cn(
-                  "flex h-11 items-center justify-center gap-1.5 rounded-lg border text-sm font-medium",
+                  "flex h-11 items-center justify-center gap-1 rounded-lg border px-1 text-sm font-medium",
                   cart.paymentMode === m ? "border-brand bg-brand text-white" : "border-line-strong bg-surface text-muted hover:text-foreground",
                 )}
               >
@@ -357,52 +382,55 @@ export default function BillingPage() {
           </div>
         )}
 
-        {showCustomer || cart.customerName || cart.customerPhone ? (
-          <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
-            <div className="flex items-center justify-between text-sm font-medium">
-              Customer
-              <button
-                type="button"
-                aria-label="Remove customer"
-                className="text-subtle hover:text-foreground"
-                onClick={() => {
-                  cart.set({ customerName: "", customerPhone: "" });
-                  setShowCustomer(false);
-                }}
-              >
-                <X className="size-4" />
-              </button>
+        {onCredit && (
+          <div className="space-y-2 rounded-lg border border-line bg-surface p-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="kp-paid-now" className="font-medium">
+                Paid now
+              </label>
+              <div className="flex items-center gap-2">
+                <Segmented
+                  label="Paid now by"
+                  value={cart.paidNowMode}
+                  onChange={(v) => cart.set({ paidNowMode: v })}
+                  options={[
+                    { value: "CASH", label: "Cash" },
+                    { value: "UPI", label: "UPI" },
+                  ]}
+                />
+                <MoneyInput
+                  id="kp-paid-now"
+                  value={cart.paidNow}
+                  onChange={(v) => cart.set({ paidNow: v })}
+                  className="h-9 w-24"
+                />
+              </div>
             </div>
-            <Input
-              placeholder="Name"
-              aria-label="Customer name"
-              value={cart.customerName}
-              maxLength={80}
-              onChange={(e) => cart.set({ customerName: e.target.value })}
-              className="h-9"
-            />
-            <Input
-              placeholder="Mobile number"
-              aria-label="Customer mobile number"
-              inputMode="numeric"
-              value={cart.customerPhone}
-              maxLength={10}
-              onChange={(e) => cart.set({ customerPhone: e.target.value.replace(/\D/g, "") })}
-              aria-invalid={(cart.customerPhone !== "" && !/^[6-9]\d{9}$/.test(cart.customerPhone)) || undefined}
-              className="h-9"
-            />
+            <div className="flex justify-between">
+              <span className="text-muted">On udhaar</span>
+              <span className="tabular font-semibold">{inr(Math.max(creditPart, 0))}</span>
+            </div>
+            {cart.customer && (
+              <div className="flex justify-between text-xs text-subtle">
+                <span>{cart.customer.name} will owe</span>
+                <span className="tabular">
+                  {inr(balanceAfter)}
+                  {limit !== null && ` / limit ${inr(limit)}`}
+                </span>
+              </div>
+            )}
           </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowCustomer(true)}
-            className="flex items-center gap-1.5 self-start text-sm text-muted hover:text-foreground"
-          >
-            <UserRound className="size-4" /> Add customer name / mobile
-          </button>
         )}
 
-        {bill.error && <p className="text-sm text-danger">{bill.error}</p>}
+        <CustomerPicker
+          storeId={store.id}
+          value={sameStore ? cart.customer : null}
+          onChange={(c) => cart.set({ customer: c })}
+        />
+
+        {(bill.error || (lines.length > 0 && creditError)) && (
+          <p className="text-sm text-danger">{bill.error ?? creditError}</p>
+        )}
 
         <div className="mt-auto space-y-2 pt-2">
           <Button size="lg" className="h-12 w-full text-base" disabled={!canSave} onClick={() => save(true)}>
@@ -567,43 +595,6 @@ function CartRow({
         </button>
       </td>
     </tr>
-  );
-}
-
-/** Rupee input that keeps its own text while typing ("12." stays "12."). */
-function MoneyInput({
-  value,
-  onChange,
-  className,
-  ...rest
-}: { value: number; onChange: (v: number) => void; className?: string } & Omit<
-  React.ComponentProps<"input">,
-  "value" | "onChange"
->) {
-  const [text, setText] = useState(value ? String(value) : "");
-  // Follow outside changes (e.g. the bill was cleared)
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    if ((Number(text) || 0) !== value) setText(value ? String(value) : "");
-  }
-  return (
-    <input
-      {...rest}
-      inputMode="decimal"
-      placeholder="₹0"
-      value={text}
-      onChange={(e) => {
-        const t = e.target.value.replace(/[^\d.]/g, "");
-        if (!/^\d*(\.\d{0,2})?$/.test(t)) return;
-        setText(t);
-        onChange(Number(t) || 0);
-      }}
-      className={cn(
-        "tabular rounded-md border border-line-strong bg-surface px-2 text-right text-sm outline-none focus:border-brand focus:ring-3 focus:ring-brand/15",
-        className,
-      )}
-    />
   );
 }
 

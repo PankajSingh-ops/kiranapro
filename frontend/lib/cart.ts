@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { num } from "./format";
+import type { PickedCustomer } from "@/components/app/customer-picker";
 import type { PaymentMode, Product, Unit } from "./types";
 
 export type CartLine = {
@@ -24,13 +25,16 @@ type CartState = {
   lines: CartLine[];
   billDiscount: number;
   paymentMode: PaymentMode;
-  customerName: string;
-  customerPhone: string;
+  /** Saved customer on this bill; needed for udhaar */
+  customer: PickedCustomer | null;
+  /** Udhaar bills: paid now, the rest goes on the khata */
+  paidNow: number;
+  paidNowMode: "CASH" | "UPI";
   add: (storeId: string, p: Product, qty?: number) => void;
   setQty: (productId: string, qty: number) => void;
   setLineDiscount: (productId: string, amount: number) => void;
   remove: (productId: string) => void;
-  set: (patch: Partial<Pick<CartState, "billDiscount" | "paymentMode" | "customerName" | "customerPhone">>) => void;
+  set: (patch: Partial<Pick<CartState, "billDiscount" | "paymentMode" | "customer" | "paidNow" | "paidNowMode">>) => void;
   clear: () => void;
   ensureStore: (storeId: string) => void;
 };
@@ -39,8 +43,9 @@ const EMPTY = {
   lines: [] as CartLine[],
   billDiscount: 0,
   paymentMode: "CASH" as PaymentMode,
-  customerName: "",
-  customerPhone: "",
+  customer: null as PickedCustomer | null,
+  paidNow: 0,
+  paidNowMode: "CASH" as "CASH" | "UPI",
 };
 
 /**

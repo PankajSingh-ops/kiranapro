@@ -247,6 +247,8 @@ export class ProductsService {
       include: {
         user: { select: { id: true, name: true } },
         sale: { select: { id: true, billNo: true } },
+        purchase: { select: { id: true, purchaseNo: true } },
+        saleReturn: { select: { id: true, returnNo: true } },
       },
     });
   }

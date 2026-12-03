@@ -4,7 +4,7 @@
 Each phase gives you something you can put in a real shop and get feedback
 on before building the next one.
 
-Last updated: 3 Dec 2026
+Last updated: 3 Dec 2026 (Phase 2)
 
 
 ------------------------------------------------------------------------------
@@ -12,10 +12,11 @@ CURRENT STATUS
 ------------------------------------------------------------------------------
   Phase 0 : DONE (tested end to end)
             - Left for later: phone OTP login, VPS setup
-  Phase 1 : BUILT (tested end to end and in the browser)  <-- now
-            - Still to do: try it in 2-3 real shops, then backups +
-              monitoring before real use (see end of Phase 1)
-  Phase 2 : NOT STARTED
+  Phase 1 : BUILT (tested end to end and in the browser)
+            - Still to do: backups + monitoring before real use
+              (see end of Phase 1)
+  Phase 2 : BUILT (tested end to end and in the browser)  <-- now
+            - Built before trying Phase 1 in real shops (owner's choice)
   Phase 3 : NOT STARTED
   Phase 4 : NOT STARTED
   Phase 5 : NOT STARTED
@@ -91,17 +92,39 @@ The smallest version a shop can use every day.
 
 
 ------------------------------------------------------------------------------
-PHASE 2 : PURCHASES, SUPPLIERS AND UDHAAR  (3-4 weeks)
+PHASE 2 : PURCHASES, SUPPLIERS AND UDHAAR  (3-4 weeks)          [BUILT]
 ------------------------------------------------------------------------------
-  [ ] Suppliers list
-  [ ] Purchase bills and stock received (adds to stock automatically)
-  [ ] Supplier ledger: what you owe each supplier
-  [ ] Customers and udhaar khata: credit sales, credit limits,
-      payments received, ledger per customer
-  [ ] Returns and exchanges
-  [ ] Expenses
-  [ ] Daily cash book, to match the cash drawer at closing
-  [ ] Reports: profit and loss, outstanding udhaar, slow-moving items
+  [x] Suppliers list, with opening balance from the old books
+  [x] Purchase bills: supplier, their bill no., date, items with cost
+      (GST included), discount, freight, paid now. Adds to stock,
+      updates cost price (and selling price / MRP if changed).
+      Cash purchases from the market without a supplier.
+      Cancel a purchase (stock and supplier account go back).
+  [x] Supplier ledger: what you owe each supplier, pay them
+      (cash / UPI / card), every entry with running balance
+  [x] Customers and udhaar khata: pick or add a customer on the billing
+      screen; "Udhaar" payment = part paid now (cash / UPI), the rest on
+      the khata. Credit limits (bills over the limit are refused).
+      Payments received, corrections (write-offs), ledger per customer.
+      Cashiers can add customers and take payments; only owners and
+      managers set limits or correct balances.
+      Split payments are stored per bill (cash + udhaar, etc.)
+  [x] Returns: from a bill, any quantity of any line; refund in cash /
+      UPI / card or off the udhaar. Damaged items can stay out of
+      stock. A bill with returns can't be cancelled.
+      Exchanges = a return, then a new bill.
+      [ ] Returns to suppliers (later; use Cancel purchase or a stock
+          adjustment for now)
+  [x] Expenses: any member can add (cashiers see only their own),
+      owners/managers delete. Suggested categories + your own.
+  [x] Daily cash book: opening cash, every cash movement (cash bills,
+      udhaar collected, supplier payments, cash purchases, refunds,
+      expenses, cash put in / taken out), expected cash, closing
+      count with short / extra. The count is the next day's opening.
+  [x] Reports: profit and loss (net sales, cost of items sold, gross
+      profit, expenses, net profit), outstanding udhaar, slow-moving
+      items with money tied up. Sales report shows returns and udhaar.
+  [x] Tests: backend/test/phase2.e2e-spec.ts
 
   OUTPUT: the shop's full accounts are in one place.
 
@@ -156,6 +179,6 @@ HOW TO RUN (local)
 
   Tests (backend folder):
     npm test            GST / bill maths
-    npm run test:e2e    whole Phase 0 + Phase 1 flow (uses your database,
+    npm run test:e2e    whole Phase 0 + 1 + 2 flow (uses your database,
                         cleans up after itself)
 ==============================================================================

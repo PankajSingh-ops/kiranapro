@@ -617,6 +617,9 @@ const MOVE_LABEL: Record<StockMovement["type"], string> = {
   SALE: "Sold",
   SALE_CANCELLED: "Bill cancelled",
   ADJUSTMENT: "Adjusted",
+  PURCHASE: "Purchased",
+  PURCHASE_CANCELLED: "Purchase cancelled",
+  SALE_RETURN: "Returned by customer",
 };
 
 function HistoryDialog({ storeId, product, onClose }: { storeId: string; product: Product; onClose: () => void }) {
@@ -647,7 +650,12 @@ function HistoryDialog({ storeId, product, onClose }: { storeId: string; product
                   <td className="tabular px-3 py-2 whitespace-nowrap text-muted">{when(m.createdAt)}</td>
                   <td className="px-3 py-2">
                     {MOVE_LABEL[m.type]}
-                    {m.sale && <span className="text-muted"> · Bill #{m.sale.billNo}</span>}
+                    {m.saleReturn ? (
+                      <span className="text-muted"> · Return #{m.saleReturn.returnNo}</span>
+                    ) : (
+                      m.sale && <span className="text-muted"> · Bill #{m.sale.billNo}</span>
+                    )}
+                    {m.purchase && <span className="text-muted"> · Purchase #{m.purchase.purchaseNo}</span>}
                     {m.reason && <span className="text-muted"> · {REASON_LABEL[m.reason]}</span>}
                     {m.note && <div className="text-xs text-subtle">{m.note}</div>}
                     {m.user && <div className="text-xs text-subtle">by {m.user.name}</div>}

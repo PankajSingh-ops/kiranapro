@@ -9,9 +9,10 @@ import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { api } from "@/lib/api";
-import { inr, num, PAYMENT_LABEL, plural, when } from "@/lib/format";
-import { pkeys, useActiveStore } from "@/lib/queries";
-import type { Page, SaleSummary } from "@/lib/types";
+import { Segmented } from "@/components/ui/segmented";
+import { inr, num, paidBy, PAYMENT_LABEL, plural, when } from "@/lib/format";
+import { canManage, pkeys, useActiveStore } from "@/lib/queries";
+import type { Page, SaleReturnSummary, SaleSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
@@ -22,6 +23,7 @@ export default function BillsPage() {
   const [billNo, setBillNo] = useState("");
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  const [view, setView] = useState<"bills" | "returns">("bills");
 
   const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
   if (billNo) params.set("billNo", billNo);
@@ -33,7 +35,14 @@ export default function BillsPage() {
   const sales = useQuery({
     queryKey: [...pkeys.sales(store?.id ?? ""), params.toString()],
     queryFn: () => api<Page<SaleSummary>>(`/stores/${store!.id}/sales?${params}`),
-    enabled: !!store,
+    enabled: !!store && view === "bills",
+    placeholderData: keepPreviousData,
+  });
+  const returns = useQuery({
+    queryKey: [...pkeys.returns(store?.id ?? ""), range.from, range.to],
+    queryFn: () =>
+      api<Page<SaleReturnSummary> & { amount: string }>(`/stores/${store!.id}/returns?from=${range.from}&to=${range.to}&limit=200`),
+    enabled: !!store && view === "returns" && canManage(store.role),
     placeholderData: keepPreviousData,
   });
 
@@ -47,7 +56,24 @@ export default function BillsPage() {
     <>
       <PageHeader
         title="Bills"
-        description={store.role === "CASHIER" ? "Bills you made. Open one to print it again." : "Every bill. Open one to print it again or cancel it."}
+        description={
+          store.role === "CASHIER"
+            ? "Bills you made. Open one to print it again."
+            : "Every bill. Open one to print it again, take back items, or cancel it."
+        }
+        actions={
+          canManage(store.role) && (
+            <Segmented
+              label="Show"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: "bills", label: "Bills" },
+                { value: "returns", label: "Returns" },
+              ]}
+            />
+          )
+        }
       />
       <div className="space-y-4 p-6 sm:p-8">
         <div className="flex flex-wrap items-center gap-3">
@@ -59,7 +85,7 @@ export default function BillsPage() {
               setPage(0);
             }}
           />
-          <div className="relative ml-auto w-40">
+          <div className={cn("relative ml-auto w-40", view === "returns" && "hidden")}>
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" />
             <Input
               aria-label="Find bill number"
@@ -75,6 +101,10 @@ export default function BillsPage() {
           </div>
         </div>
 
+        {view === "returns" ? (
+          <ReturnsTable data={returns.data} error={returns.error?.message} loading={returns.isPending} onOpen={setOpen} />
+        ) : (
+        <>
         <div className="overflow-x-auto rounded-xl border border-line">
           <table className="w-full min-w-[680px] text-sm">
             <thead>
@@ -121,12 +151,15 @@ export default function BillsPage() {
                       {cancelled && (
                         <span className="ml-2 rounded bg-danger-soft px-1.5 py-0.5 text-xs font-medium text-danger">Cancelled</span>
                       )}
+                      {s._count.returns > 0 && (
+                        <span className="ml-2 rounded bg-haldi-soft px-1.5 py-0.5 text-xs font-medium">Returned</span>
+                      )}
                     </td>
                     <td className="tabular px-4 py-3 whitespace-nowrap text-muted">{when(s.createdAt)}</td>
                     <td className="px-4 py-3 text-muted">{[s.customerName, s.customerPhone].filter(Boolean).join(" · ") || "—"}</td>
                     <td className="px-4 py-3 text-muted">{s.cashier?.name ?? "—"}</td>
                     <td className="tabular px-4 py-3 text-right text-muted">{s._count.items}</td>
-                    <td className="px-4 py-3">{PAYMENT_LABEL[s.paymentMode]}</td>
+                    <td className="px-4 py-3">{paidBy(s.payments, s.paymentMode)}</td>
                     <td className={cn("tabular px-4 py-3 text-right font-medium", cancelled && "text-subtle line-through")}>
                       {inr(s.total)}
                     </td>
@@ -162,9 +195,83 @@ export default function BillsPage() {
             </div>
           </div>
         )}
+        </>
+        )}
       </div>
 
       {open && <BillDialog storeId={store.id} saleId={open} role={store.role} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+
+function ReturnsTable({
+  data,
+  error,
+  loading,
+  onOpen,
+}: {
+  data?: Page<SaleReturnSummary> & { amount: string };
+  error?: string;
+  loading: boolean;
+  onOpen: (saleId: string) => void;
+}) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-line">
+      <table className="w-full min-w-[680px] text-sm">
+        <thead>
+          <tr className="border-b border-line bg-background text-left text-xs text-subtle">
+            <th className="px-4 py-2.5 font-medium">Return</th>
+            <th className="px-4 py-2.5 font-medium">Time</th>
+            <th className="px-4 py-2.5 font-medium">From bill</th>
+            <th className="px-4 py-2.5 font-medium">Customer</th>
+            <th className="px-4 py-2.5 font-medium">Reason</th>
+            <th className="px-4 py-2.5 font-medium">Refund</th>
+            <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {loading && (
+            <tr>
+              <td colSpan={7} className="px-4 py-10 text-center text-muted">Loading…</td>
+            </tr>
+          )}
+          {error && (
+            <tr>
+              <td colSpan={7} className="px-4 py-10 text-center text-danger">{error}</td>
+            </tr>
+          )}
+          {data?.items.length === 0 && (
+            <tr>
+              <td colSpan={7} className="px-4 py-10 text-center text-muted">No returns in this period.</td>
+            </tr>
+          )}
+          {data?.items.map((r) => (
+            <tr
+              key={r.id}
+              tabIndex={0}
+              onClick={() => onOpen(r.sale.id)}
+              onKeyDown={(e) => e.key === "Enter" && onOpen(r.sale.id)}
+              className="cursor-pointer outline-none hover:bg-background focus-visible:bg-brand-soft"
+            >
+              <td className="tabular px-4 py-3 font-medium">#{r.returnNo}</td>
+              <td className="tabular px-4 py-3 whitespace-nowrap text-muted">{when(r.createdAt)}</td>
+              <td className="tabular px-4 py-3">Bill #{r.sale.billNo}</td>
+              <td className="px-4 py-3 text-muted">{r.customer?.name ?? "—"}</td>
+              <td className="px-4 py-3 text-muted">{r.reason ?? "—"}</td>
+              <td className="px-4 py-3">{r.refundMode === "CREDIT" ? "Less udhaar" : PAYMENT_LABEL[r.refundMode]}</td>
+              <td className="tabular px-4 py-3 text-right font-medium">{inr(r.total)}</td>
+            </tr>
+          ))}
+        </tbody>
+        {data && data.items.length > 0 && (
+          <tfoot>
+            <tr className="border-t border-line bg-background">
+              <td colSpan={6} className="px-4 py-2.5 text-sm text-muted">{plural(data.total, "return")}</td>
+              <td className="tabular px-4 py-2.5 text-right font-semibold">{inr(data.amount)}</td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
   );
 }

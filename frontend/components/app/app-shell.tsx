@@ -7,17 +7,22 @@ import { DropdownMenu } from "radix-ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
+  BookOpen,
   Check,
+  Contact,
   ChevronsUpDown,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
+  PackagePlus,
   Plus,
   ReceiptText,
   ScrollText,
   Settings,
+  Truck,
   Users,
+  Wallet,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -39,7 +44,12 @@ const NAV: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/dashboard/billing", label: "Billing", icon: ReceiptText },
   { href: "/dashboard/bills", label: "Bills", icon: ScrollText },
+  { href: "/dashboard/customers", label: "Customers & udhaar", icon: Contact },
   { href: "/dashboard/products", label: "Products", icon: Package },
+  { href: "/dashboard/purchases", label: "Purchases", icon: PackagePlus, roles: ["OWNER", "MANAGER"] },
+  { href: "/dashboard/suppliers", label: "Suppliers", icon: Truck, roles: ["OWNER", "MANAGER"] },
+  { href: "/dashboard/expenses", label: "Expenses", icon: Wallet },
+  { href: "/dashboard/cashbook", label: "Cash book", icon: BookOpen, roles: ["OWNER", "MANAGER"] },
   { href: "/dashboard/reports", label: "Reports", icon: BarChart3, roles: ["OWNER", "MANAGER"] },
   { href: "/dashboard/staff", label: "Staff", icon: Users, roles: ["OWNER", "MANAGER"] },
   { href: "/dashboard/settings", label: "Shop settings", icon: Settings, roles: ["OWNER"] },
@@ -68,7 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <StoreSwitcher />
       <nav className="flex-1 space-y-0.5">
         {items.map(({ href, label, icon: Icon, soon }) => {
-          const active = pathname === href;
+          const active = pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
           if (soon) {
             return (
               <span
