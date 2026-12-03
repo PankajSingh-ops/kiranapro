@@ -1,0 +1,161 @@
+==============================================================================
+                         KIRANAPRO - BUILD PHASES
+==============================================================================
+Each phase gives you something you can put in a real shop and get feedback
+on before building the next one.
+
+Last updated: 3 Dec 2026
+
+
+------------------------------------------------------------------------------
+CURRENT STATUS
+------------------------------------------------------------------------------
+  Phase 0 : DONE (tested end to end)
+            - Left for later: phone OTP login, VPS setup
+  Phase 1 : BUILT (tested end to end and in the browser)  <-- now
+            - Still to do: try it in 2-3 real shops, then backups +
+              monitoring before real use (see end of Phase 1)
+  Phase 2 : NOT STARTED
+  Phase 3 : NOT STARTED
+  Phase 4 : NOT STARTED
+  Phase 5 : NOT STARTED
+
+
+------------------------------------------------------------------------------
+PHASE 0 : FOUNDATION  (1-2 weeks)                               [DONE]
+------------------------------------------------------------------------------
+Set-up work that every later phase depends on.
+
+  [x] Code folders: backend (NestJS) and frontend (Next.js)
+  [x] Backend: NestJS + Prisma + PostgreSQL
+  [x] Health check (/api/health) and Swagger API docs (/api/docs)
+  [x] Register and login with email + password, JWT tokens
+      - Passwords stored as argon2 hashes
+      - Login lasts 15 min and renews itself (httpOnly cookie)
+      - Login / register limited to 10 tries a minute
+  [x] Multi-shop from day one: a store table, and every business table
+      will carry store_id
+  [x] Roles: Owner, Manager, Cashier
+  [x] Add staff, change roles, remove staff
+  [x] Frontend pages: /login, /register, /onboarding, /dashboard
+  [x] Sidebar, top bar, shop switcher, staff page, shop settings
+      (name, address, GSTIN)
+  [x] End-to-end test of the whole flow (backend/test/app.e2e-spec.ts)
+  [ ] Phone OTP login (needs a paid SMS provider: MSG91 / Fast2SMS)
+  [ ] At the end: set up the VPS (Docker Compose, Caddy, domain,
+      auto-deploy with GitHub Actions)
+
+  OUTPUT: you can log in, create a shop and add staff.
+
+
+------------------------------------------------------------------------------
+PHASE 1 : MVP - BILLING AND STOCK  (4-6 weeks)                 [BUILT]
+------------------------------------------------------------------------------
+The smallest version a shop can use every day.
+
+  [x] Products: name, category, unit, MRP, cost price, selling price,
+      GST %, HSN code, barcode. Hide a product without losing history.
+  [x] Import products from CSV (from Excel: File > Save As > CSV),
+      with a downloadable template. Categories are created by name.
+      [ ] Direct .xlsx upload (later, if shops ask for it)
+  [x] Billing screen: scan a barcode or search, change quantity,
+      discount per item and on the whole bill, Cash / UPI / Card,
+      cash received and change. Keyboard: F2 search, F9 save & print,
+      F8 save only. A half-made bill survives a page refresh.
+  [x] Sell loose items by weight or volume (kg, litre; 250 g = 0.25 kg)
+  [x] Print on 58 mm and 80 mm thermal printers (browser print).
+      Tax invoice with GSTIN and GST table if the shop has a GSTIN.
+      Prices include GST; total rounded to the rupee.
+      Tip: start Chrome with --kiosk-printing to skip the print dialog.
+      [ ] Direct ESC/POS printing via QZ Tray (later)
+  [x] Bill numbers 1, 2, 3... per shop, never repeated
+  [x] Stock goes down automatically on each sale
+  [x] Cancel a bill (owner/manager, with a reason): stock comes back
+  [x] Manual stock adjustment (received, damage, wastage, expired,
+      theft, count correction) with a reason, plus stock history
+  [x] Low-stock alerts (on Home and a filter on Products)
+  [x] Bills page: every bill, reprint; cashiers see only their own
+  [x] Reports: sales, bills, average bill, gross profit, GST,
+      payment modes, day by day, top-selling items, any date range
+  [x] Tests: backend/test/phase1.e2e-spec.ts and
+      backend/src/sales/bill-math.spec.ts (GST maths)
+  [ ] At the end, BEFORE the first real shop uses it: daily database
+      backups copied off the server, Uptime Kuma and Sentry
+
+  OUTPUT: a shop can bill customers and track stock.
+
+  ADVICE: after Phase 1, put it in 2-3 real kirana shops for a couple of
+  weeks before starting Phase 2. Shop owners will tell you what matters
+  most (often udhaar or WhatsApp bills, not GST reports). If so, change
+  the order of the next phases.
+
+
+------------------------------------------------------------------------------
+PHASE 2 : PURCHASES, SUPPLIERS AND UDHAAR  (3-4 weeks)
+------------------------------------------------------------------------------
+  [ ] Suppliers list
+  [ ] Purchase bills and stock received (adds to stock automatically)
+  [ ] Supplier ledger: what you owe each supplier
+  [ ] Customers and udhaar khata: credit sales, credit limits,
+      payments received, ledger per customer
+  [ ] Returns and exchanges
+  [ ] Expenses
+  [ ] Daily cash book, to match the cash drawer at closing
+  [ ] Reports: profit and loss, outstanding udhaar, slow-moving items
+
+  OUTPUT: the shop's full accounts are in one place.
+
+
+------------------------------------------------------------------------------
+PHASE 3 : GST AND OFFLINE MODE  (3-4 weeks)
+------------------------------------------------------------------------------
+  [ ] GSTR-1 and GSTR-3B reports
+  [ ] Export to Excel and to Tally
+  [ ] Batch and expiry tracking, near-expiry alerts
+  [ ] Barcode label printing
+  [ ] Offline billing: app installs like a phone app (PWA), saves bills
+      on the device (IndexedDB / Dexie) and syncs when internet returns
+  [ ] Tested restore of backups, rate limiting, PgBouncer if needed
+
+  OUTPUT: ready for GST-registered shops and areas with patchy internet.
+
+
+------------------------------------------------------------------------------
+PHASE 4 : TALKING TO CUSTOMERS AND TAKING PAYMENTS  (2-3 weeks)
+------------------------------------------------------------------------------
+  [ ] Send bills on WhatsApp (WhatsApp Business Cloud API)
+  [ ] Automatic udhaar reminders on WhatsApp / SMS (BullMQ + Redis)
+  [ ] UPI QR code on each bill, automatic payment confirmation
+      (Razorpay / Cashfree)
+  [ ] Hindi interface (more languages later)
+
+  OUTPUT: the features that make shop owners want to pay.
+
+
+------------------------------------------------------------------------------
+PHASE 5 : GROWTH FEATURES  (ongoing)
+------------------------------------------------------------------------------
+  [ ] More than one counter in a shop
+  [ ] More than one shop per owner, stock transfers between shops
+  [ ] Phone app for the owner (React Native, or the PWA from Phase 3)
+  [ ] Owner dashboard with charts: day / week / month comparisons
+  [ ] Reorder suggestions based on how fast items sell
+  [ ] Loyalty points and offers
+  [ ] Activity log: who changed what, and when
+  [ ] Subscription billing, to charge shops for KiranaPro itself
+
+  OUTPUT: a product ready to sell to many shops.
+
+
+------------------------------------------------------------------------------
+HOW TO RUN (local)
+------------------------------------------------------------------------------
+  cd backend  && npm run start:dev    ->  http://localhost:4000/api
+                                          API docs: /api/docs
+  cd frontend && npm run dev          ->  http://localhost:3000
+
+  Tests (backend folder):
+    npm test            GST / bill maths
+    npm run test:e2e    whole Phase 0 + Phase 1 flow (uses your database,
+                        cleans up after itself)
+==============================================================================

@@ -1,0 +1,203 @@
+==============================================================================
+                                  KIRANAPRO
+              ERP / Point-of-Sale System for Kirana (Grocery) Stores
+==============================================================================
+
+ABOUT
+-----
+KiranaPro is a simple, fast ERP system built for Indian kirana stores. It
+helps a shop owner manage inventory, billing, purchases, suppliers, customers,
+credit (udhaar), GST and daily reports from one place - on a computer, tablet
+or phone. It is designed to work even when the internet is slow or down, which
+is common for small shops.
+
+
+CORE FEATURES
+-------------
+1. Billing / POS
+   - Fast billing with barcode scanner or product search
+   - Loose items sold by weight (kg / g / litre) and packed items by unit
+   - Discounts, offers, returns
+   - Payment modes: Cash, UPI (QR), Card, Credit (udhaar), split payment
+   - Print on thermal printer (58mm / 80mm) or send bill on WhatsApp / SMS
+   - Works offline and syncs when internet returns
+
+2. Inventory / Stock
+   - Product master: name, brand, category, HSN, GST %, MRP, cost, sell price
+   - Multiple units and pack sizes (e.g. 1 box = 12 pcs)
+   - Batch and expiry tracking
+   - Low-stock and near-expiry alerts
+   - Stock adjustment (damage, wastage, theft) with reason
+   - Barcode label printing
+
+3. Purchases & Suppliers
+   - Purchase orders and purchase bills
+   - Supplier ledger and pending payments
+   - Auto-suggest reorder based on sales speed
+
+4. Customers & Credit (Udhaar Khata)
+   - Customer ledger with credit limit
+   - Payment reminders on WhatsApp / SMS
+   - Loyalty points (optional)
+
+5. Accounts & GST
+   - GST-compliant invoices (CGST / SGST / IGST)
+   - GSTR-1 / GSTR-3B ready reports
+   - Daily cash book, expenses, profit & loss
+   - Export to Excel / Tally
+
+6. Reports & Dashboard
+   - Today's sales, profit, top-selling items, slow-moving items
+   - Day / week / month comparisons
+   - Staff-wise sales
+
+7. Users & Multi-store
+   - Roles: Owner, Manager, Cashier (role-based permissions)
+   - One owner can manage multiple shops
+   - Activity log (who changed what, when)
+
+
+==============================================================================
+                           RECOMMENDED TECH STACK
+==============================================================================
+Goal: one language (TypeScript) everywhere, proven tools, cheap to run on a
+single VPS, easy to scale later.
+
+FRONTEND (Web App / POS)
+------------------------
+- Framework      : Next.js (React) + TypeScript
+- UI             : Tailwind CSS + shadcn/ui (clean, fast, accessible)
+- Data fetching  : TanStack Query (caching, retries, background refresh)
+- Forms          : React Hook Form + Zod (validation shared with backend)
+- Tables/Reports : TanStack Table
+- Charts         : Recharts (or Apache ECharts)
+- Offline mode   : PWA (service worker) + IndexedDB via Dexie.js
+                   -> billing keeps working without internet, syncs later
+- State          : Zustand (cart / POS screen state)
+- Barcode scan   : USB scanner works as keyboard; camera scan via ZXing
+- Printing       : Browser print for thermal receipts, or QZ Tray for direct
+                   ESC/POS printing
+- i18n           : next-intl (English + Hindi + regional languages)
+
+MOBILE APP (later phase)
+------------------------
+- Start with the PWA (installable on Android, no Play Store needed)
+- Later: React Native (Expo) - reuses TypeScript types and API
+
+BACKEND (API)
+-------------
+- Runtime        : Node.js (LTS)
+- Framework      : NestJS + TypeScript (structured, modular, good for ERP)
+- ORM            : Prisma (or Drizzle) with migrations
+- Validation     : Zod / class-validator
+- Auth           : JWT access + refresh tokens, phone OTP login
+                   (MSG91 / Fast2SMS), bcrypt/argon2 for passwords
+- Authorization  : Role-based access control (Owner / Manager / Cashier)
+- Background jobs: BullMQ (on Redis) - reports, WhatsApp/SMS, reminders,
+                   stock alerts, backups
+- Real-time      : Socket.IO (live stock / sales updates across counters)
+- PDF invoices   : Puppeteer or pdfmake
+- API docs       : Swagger / OpenAPI (built into NestJS)
+- Alternative    : If you prefer Python -> Django + Django REST Framework
+                   (also excellent for ERP; has a free admin panel)
+
+DATABASE
+--------
+- Primary DB     : PostgreSQL 16+
+    Why: strong transactions (stock and money must never go wrong),
+    reliable, free, great for reports, JSONB for flexible fields.
+- Multi-tenant   : Shared database, every table has store_id,
+                   protected with PostgreSQL Row Level Security (RLS)
+- Search         : pg_trgm extension for fast product search
+                   (add Meilisearch later only if needed)
+- Connection pool: PgBouncer (when traffic grows)
+
+CACHING / QUEUE
+---------------
+- Redis (or Valkey - open-source Redis fork)
+    - Cache product list, prices, dashboard numbers
+    - Session / OTP / rate-limit storage
+    - Job queue backend for BullMQ
+
+FILE STORAGE
+------------
+- MinIO (self-hosted S3) on the VPS, or Cloudflare R2 (cheap, no egress fee)
+- For: product images, invoice PDFs, backups
+
+INTEGRATIONS
+------------
+- Payments       : Razorpay / Cashfree (UPI QR, payment links)
+- WhatsApp       : WhatsApp Business Cloud API (bills, reminders)
+- SMS / OTP      : MSG91 / Fast2SMS
+- GST            : GST e-invoice / e-way bill APIs (later, via GSP)
+- Accounting     : Tally XML export
+
+
+==============================================================================
+                           VPS HOSTING / DEVOPS
+==============================================================================
+
+VPS
+---
+- OS             : Ubuntu 24.04 LTS
+- Size to start  : 2 vCPU, 4 GB RAM, 80 GB SSD (enough for first stores)
+                   Upgrade to 4 vCPU / 8 GB when you have many stores
+- Providers      : DigitalOcean (Bangalore), AWS Lightsail (Mumbai),
+                   Hostinger VPS (India), Hetzner (cheapest, but EU/US
+                   location - higher latency from India)
+
+DEPLOYMENT
+----------
+- Docker + Docker Compose (frontend, backend, postgres, redis, minio)
+- Reverse proxy  : Caddy (automatic HTTPS with Let's Encrypt)
+                   or Nginx + Certbot
+- Easy panel     : Coolify (optional, self-hosted Heroku-like dashboard)
+- CI/CD          : GitHub Actions -> build Docker image -> deploy to VPS
+- Domain / DNS   : Cloudflare (free DNS, CDN, DDoS protection)
+
+BACKUPS (very important - this is business money data)
+-------
+- Daily pg_dump (automatic, via cron or BullMQ job)
+- Upload backups off-server to Cloudflare R2 / Backblaze B2
+- Keep 7 daily + 4 weekly + 6 monthly copies
+- Test restore once a month
+
+MONITORING & LOGS
+-----------------
+- Uptime         : Uptime Kuma (self-hosted, alerts on Telegram/WhatsApp)
+- Errors         : Sentry (or GlitchTip self-hosted)
+- Logs           : Pino logger (backend); Grafana + Loki later
+- Metrics        : Prometheus + Grafana (later, when needed)
+
+SECURITY
+--------
+- SSH key login only, disable root password login
+- UFW firewall: only ports 22, 80, 443 open
+- Fail2ban against brute-force
+- Postgres and Redis NOT exposed to the internet (Docker internal network)
+- HTTPS everywhere, rate limiting on login / OTP APIs
+- Automatic security updates (unattended-upgrades)
+
+
+==============================================================================
+                              STACK SUMMARY
+==============================================================================
+  Frontend   : Next.js + TypeScript + Tailwind + shadcn/ui + PWA (offline)
+  Backend    : NestJS (Node.js) + Prisma
+  Database   : PostgreSQL
+  Cache/Queue: Redis (Valkey) + BullMQ
+  Storage    : MinIO / Cloudflare R2
+  Hosting    : Ubuntu VPS + Docker Compose + Caddy + Cloudflare
+  CI/CD      : GitHub Actions
+  Monitoring : Uptime Kuma + Sentry
+  Backups    : Daily pg_dump -> Cloudflare R2 / Backblaze B2
+
+
+==============================================================================
+                              ROADMAP (SUGGESTED)
+==============================================================================
+  Phase 1 (MVP) : Products, stock, billing/POS, thermal print, basic reports
+  Phase 2       : Purchases, suppliers, customer credit (udhaar), GST reports
+  Phase 3       : Offline mode, WhatsApp bills, UPI integration
+  Phase 4       : Multi-store, mobile app, loyalty, advanced analytics
+==============================================================================
